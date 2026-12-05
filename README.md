@@ -112,6 +112,13 @@ subbit-x402 0.1.4. The `dev/` drivers that reconcile a run against the chain (`b
 `batchexit`, `batchsponsored`, `contention` and `mcpbatch`) read it through Blockfrost, and need
 `BLOCKFROST_PROJECT_ID`.
 
+**Blockfrost is shutting down** (preview 2026-12-15, preprod 2026-12-30, mainnet 2027-01-31). To keep
+the Blockfrost path, point it at a Blockfrost-compatible provider such as Demeter with
+`BLOCKFROST_BASE_URL_PREPROD`, `BLOCKFROST_BASE_URL_PREVIEW` or `BLOCKFROST_BASE_URL_MAINNET` (https
+only, no query string). Each applies to its own network only, so a preprod endpoint never serves a
+mainnet wallet. `BLOCKFROST_PROJECT_ID` is still what selects the Blockfrost path and is sent as the
+`project_id` header; if your provider takes its key in the hostname instead, set it to that key.
+
 **Where the policy, audit and ledger files live is part of the security model.** The daily cap is
 computed from `ledger.json`, rebuilt where needed by replaying `audit.jsonl`, and the limits
 themselves are re-read from `policy.json` on every decision. An agent that can write any of the

@@ -33,3 +33,21 @@ test("CAIP-2 and CIP-34 ids for the same chain match; unknown ids match nothing"
   assert.equal(sameNetwork("cardano:preprod", "nope:1"), false);
   assert.equal(sameNetwork("nope:1", "nope:1"), false);
 });
+
+test("a Blockfrost-compatible host replaces blockfrost.io for its own network only", () => {
+  const env = { BLOCKFROST_BASE_URL_PREPROD: "https://cardano-preprod.example.org/api/v0/" };
+  assert.equal(blockfrostBaseUrl("cardano:preprod", env), "https://cardano-preprod.example.org/api/v0");
+  assert.equal(blockfrostBaseUrl("cip34:0-1", env), "https://cardano-preprod.example.org/api/v0");
+  // A preprod endpoint must not serve a mainnet or preview wallet: the wrong chain reads as empty.
+  assert.equal(blockfrostBaseUrl("cardano:mainnet", env), "https://cardano-mainnet.blockfrost.io/api/v0");
+  assert.equal(blockfrostBaseUrl("cardano:preview", env), "https://cardano-preview.blockfrost.io/api/v0");
+  assert.equal(blockfrostBaseUrl("cardano:preprod", { BLOCKFROST_BASE_URL_PREPROD: "  " }), "https://cardano-preprod.blockfrost.io/api/v0");
+});
+
+test("a Blockfrost override must be an https base URL", () => {
+  const at = (v: string) => () => blockfrostBaseUrl("cardano:mainnet", { BLOCKFROST_BASE_URL_MAINNET: v });
+  assert.throws(at("not a url"), /BLOCKFROST_BASE_URL_MAINNET is not a URL/);
+  assert.throws(at("http://provider.example.org/api/v0"), /must be https/);
+  assert.throws(at("https://provider.example.org/api/v0?key=x"), /no query or fragment/);
+  assert.equal(at("http://127.0.0.1:3000/api/v0")(), "http://127.0.0.1:3000/api/v0");
+});
