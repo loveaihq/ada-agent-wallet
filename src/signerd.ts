@@ -1315,10 +1315,37 @@ async function ownInputsOf(hex: string, channelRef: string): Promise<Set<string>
 /** Lovelace the channels held when last read, per agent, for the hot-balance check. */
 const lockedLovelace = new Map<string, { lovelace: bigint; at: number }>();
 
+
 /**
- * What an agent's open channels hold now, read from the chain from signerd's own anchors — never
- * from a position a seller's answer named. An opening not on chain yet counts what it will lock;
- * a channel the chain shows closed out is marked closed and counts nothing.
+ * Where an open channel stands on chain, read from signerd's own anchor — never from a position a
+ * seller's answer named — with the record brought up to date: a moved anchor followed, a channel
+ * the chain shows closed out (or an opening the client gave up) marked closed. Each write merges
+ * onto the record as it is now, not as it was read: a caller outside the agent's lock (the channel
+ * list) must not put back a signedMax that a payment raised in between.
+ */
+async function followEntry(id: string, e: ChannelEntry): Promise<{ state: "live"; view: ChannelView } | { state: "pending" } | { state: "closed" }> {
+  const c = channels!;
+  const patch = (p: Partial<ChannelEntry>) => {
+    const now = c.store.get(id);
+    if (now) c.store.set(id, { ...now, ...p });
+  };
+  const view = await c.chain.followChannel(e.anchor, e.scriptHash, id);
+  if (view) {
+    if (view.ref !== e.anchor) patch({ anchor: view.ref });
+    return { state: "live", view };
+  }
+  if ((await c.chain.spentBy(e.anchor)) === undefined) {
+    // Not on chain yet, or never to be: the client gives an opening up only once one of its
+    // inputs has gone to another transaction.
+    if ((await batchClient(e.agentId).storage.get(id))?.status !== "failed") return { state: "pending" };
+  }
+  patch({ status: "closed" });
+  return { state: "closed" };
+}
+
+/**
+ * What an agent's open channels hold now, from followEntry. An opening not on chain yet counts what
+ * it will lock; a channel the chain shows closed out is marked closed and counts nothing.
  */
 async function lockedBy(agentId: string): Promise<Record<string, bigint>> {
   const c = channels!;
@@ -1328,22 +1355,14 @@ async function lockedBy(agentId: string): Promise<Record<string, bigint>> {
   };
   for (const [id, e] of c.store.entries()) {
     if (e.agentId !== agentId || e.status !== "open") continue;
-    const view = await c.chain.followChannel(e.anchor, e.scriptHash, id);
-    if (view) {
-      add(e.asset, view.amount);
+    const f = await followEntry(id, e);
+    if (f.state === "live") {
+      add(e.asset, f.view.amount);
       // A token channel's ADA is its reserve, which on a sponsored channel is the seller's.
-      if (view.datum.constants.currency.kind !== "ada" && e.reserveFrom !== "seller") add("lovelace", view.lovelace);
-      if (view.ref !== e.anchor) c.store.set(id, { ...e, anchor: view.ref });
-    } else if ((await c.chain.spentBy(e.anchor)) === undefined) {
-      // Not on chain yet, or never to be: the client gives an opening up only once one of its
-      // inputs has gone to another transaction.
-      if ((await batchClient(agentId).storage.get(id))?.status === "failed") c.store.set(id, { ...e, status: "closed" });
-      else {
-        add(e.asset, BigInt(e.deposit));
-        if (BigInt(e.reserve) > 0n) add("lovelace", BigInt(e.reserve));
-      }
-    } else {
-      c.store.set(id, { ...e, status: "closed" });
+      if (f.view.datum.constants.currency.kind !== "ada" && e.reserveFrom !== "seller") add("lovelace", f.view.lovelace);
+    } else if (f.state === "pending") {
+      add(e.asset, BigInt(e.deposit));
+      if (BigInt(e.reserve) > 0n) add("lovelace", BigInt(e.reserve));
     }
   }
   lockedLovelace.set(agentId, { lovelace: out.lovelace ?? 0n, at: Date.now() });
@@ -1433,6 +1452,13 @@ async function liftSignedMax(agentId: string, pr: PaymentRequired | undefined) {
 
 async function channelList(only?: string) {
   const out: Array<Record<string, unknown>> = [];
+  // A refund, an end or an elapse is signed without touching the record (it may never land), so an
+  // open record is checked against the chain here; otherwise it would read open until the agent's
+  // next deposit decision.
+  for (const [id, e] of channels!.store.entries()) {
+    if (e.status !== "open" || (only !== undefined && e.agentId !== only)) continue;
+    await followEntry(id, e);
+  }
   for (const [id, e] of channels!.store.entries()) {
     if (only !== undefined && e.agentId !== only) continue;
     const rec = await batchClient(e.agentId).storage.get(id);
