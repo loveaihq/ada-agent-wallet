@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { decide, decideDeposit, decideOverhead, mcpResource, parsePolicy, remaining, withoutFragment, LOVELACE_CAPS_DETAIL, type SpendRecord } from "../src/policy.ts";
+import { decide, decideDeposit, decideParty, decideOverhead, mcpResource, parsePolicy, remaining, withoutFragment, LOVELACE_CAPS_DETAIL, type SpendRecord } from "../src/policy.ts";
 
 const USDM = "e675b46e4d2242c991a8932a99db3044e80515ae14b4c4ccf6b3f4c9.0014df10745553444d"; // USDM preprod
 const PAYEE = "addr1q9payee";
@@ -420,4 +420,27 @@ test("the overhead is spend, not a payment: it does not use up the hourly rate",
   assert.equal(decide(p, [...payment(1), ...payment(2)], r).rule, "rate");
   // But the overhead is in the day's lovelace: 1.18M, not 1M.
   assert.equal(remaining(p, payment(1), "a", T0)!.assets.lovelace.dailySpent, "1180000");
+});
+
+test("decideParty refuses who-and-what before any amount is known", () => {
+  const { amount: _a, now: _n, ...party } = voucher();
+  assert.equal(decideParty(batchPolicy, party), undefined);
+  assert.equal(decideParty(batchPolicy, { ...party, providerKey: OTHER_KEY })?.rule, "provider_key");
+  assert.equal(decideParty(batchPolicy, { ...party, payTo: "addr1other" })?.rule, "payee");
+  assert.equal(decideParty(batchPolicy, { ...party, asset: "not.allowed" })?.rule, "asset");
+  assert.equal(decideParty(batchPolicy, { ...party, agentId: "nope" })?.rule, "unknown_agent");
+  assert.equal(decideParty(policy, { ...party, agentId: "scanner" })?.rule, "scheme");
+});
+test("decideParty never refuses for the amount, the ledger or the rate: those wait for decide", () => {
+  // A voucher over every cap: the party rules let it through, decide refuses it.
+  const over = voucher({ amount: 10_000_000n });
+  const { amount: _a, now: _n, ...party } = over;
+  assert.equal(decideParty(batchPolicy, party), undefined);
+  assert.equal(decide(batchPolicy, [], over).rule, "per_tx_max");
+});
+test("decide refuses exactly as decideParty does when a party rule fails", () => {
+  for (const over of [{ providerKey: OTHER_KEY }, { payTo: "addr1other" }, { asset: "not.allowed" }, { reason: "x" }]) {
+    const { amount: _a, now: _n, ...party } = voucher(over);
+    assert.deepEqual(decide(batchPolicy, [], voucher(over)), decideParty(batchPolicy, party));
+  }
 });

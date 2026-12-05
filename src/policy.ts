@@ -356,11 +356,21 @@ function normalizeUrl(value: string): string | undefined {
   }
 }
 
-export function decide(policy: Policy, ledger: readonly SpendRecord[], req: PaymentRequest): Decision {
-  const now = req.now ?? Date.now();
+/** What `decideParty` reads: who is paid and for what, not how much or how often. */
+export type PartyRequest = Omit<PaymentRequest, "amount" | "now">;
+
+/**
+ * The rules of `decide` that read only who is paid and for what — the agent, the reason, the
+ * scheme and transfer method, the asset, the payee, a channel's provider key, the resource — and
+ * never the amount, the ledger or the clock. A deny here is final whatever the amount, so it can be
+ * said before anything is built: batch-settlement asks it before the channel client selects UTxOs
+ * for an opening, where a wallet short of funds would otherwise answer first (and start a tidy) for
+ * a payment the policy refuses anyway. Undefined: none of these rules refuses; `decide` still has
+ * the amount's to apply.
+ */
+export function decideParty(policy: Policy, req: PartyRequest): Extract<Decision, { verdict: "deny" }> | undefined {
   const ap = policy.agents[req.agentId];
   if (!ap) return { verdict: "deny", rule: "unknown_agent", detail: `no policy for agent "${req.agentId}"` };
-  if (req.amount <= 0n) return { verdict: "deny", rule: "amount", detail: "amount must be positive" };
   if (typeof req.reason !== "string" || req.reason.trim().length < 3)
     return { verdict: "deny", rule: "reason", detail: "a reason is required for the audit log" };
 
@@ -411,6 +421,18 @@ export function decide(policy: Policy, ledger: readonly SpendRecord[], req: Paym
     if (!ap.allowedResources.some(pattern => resourceMatches(pattern, req.resource!)))
       return { verdict: "deny", rule: "resource", detail: `resource ${req.resource} not in allowlist` };
   }
+  return undefined;
+}
+
+export function decide(policy: Policy, ledger: readonly SpendRecord[], req: PaymentRequest): Decision {
+  const now = req.now ?? Date.now();
+  const ap = policy.agents[req.agentId];
+  if (!ap) return { verdict: "deny", rule: "unknown_agent", detail: `no policy for agent "${req.agentId}"` };
+  if (req.amount <= 0n) return { verdict: "deny", rule: "amount", detail: "amount must be positive" };
+  const party = decideParty(policy, req);
+  if (party) return party;
+  const batch = (req.scheme ?? "exact") === BATCH;
+  const perTx = ap.perTxMax[req.asset]!; // decideParty refused an asset with no perTxMax
 
   if (req.amount > BigInt(perTx))
     return { verdict: "deny", rule: "per_tx_max", detail: `${req.amount} > perTxMax ${perTx} (${req.asset})` };
