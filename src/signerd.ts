@@ -59,6 +59,9 @@
  *   MAX_HOT_BALANCE_LOVELACE  what this wallet should never exceed; preflight fails without it
  *   CARDANO_NETWORK   cardano:preprod | cardano:preview | cardano:mainnet   (default preprod)
  *   BLOCKFROST_PROJECT_ID   optional; without it the daemon uses Koios (free, no key)
+ *   BLOCKFROST_BASE_URL_PREPROD | _PREVIEW | _MAINNET  optional; a Blockfrost-compatible host
+ *                           (e.g. Demeter) for that network instead of blockfrost.io, which shuts
+ *                           down 2026-12-30 (preprod) and 2027-01-31 (mainnet). https only.
  *   KOIOS_TOKEN             optional
  *   POLICY_FILE       default ./policy.json
  *   AUDIT_FILE        default ./audit.jsonl   (append-only log; chained)
