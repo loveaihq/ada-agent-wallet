@@ -270,7 +270,7 @@ server.tool(
   {
     server: httpUrl,
     tool: z.string().min(1).max(200),
-    args: z.record(z.unknown()).default({}),
+    args: z.record(z.string(), z.unknown()).default({}),
     // Same cap and the same reason as x402_fetch: it is written verbatim into an append-only log
     // that signerd replays at every start.
     reason: z.string().min(3).max(1000),
