@@ -76,15 +76,18 @@
     "@evolution-sdk/evolution": "0.5.15",
     "@modelcontextprotocol/sdk": "^1.30.0",
     "@x402/cardano": "^2.26.0",
-    "@x402/core": "^2.26.0",
+    "@x402/core": "^2.33.0",
     "@x402/fetch": "^2.26.0",
     "@x402/mcp": "^2.26.0",
     "subbit-x402": "0.3.0",
-    "zod": "^3.24.0"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",
     "tsx": "^4.19.0",
     "typescript": "^5.6.0"
+  },
+  "overrides": {
+    "@x402/core": "$@x402/core"
   }
 }
