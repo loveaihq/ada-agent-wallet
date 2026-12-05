@@ -149,7 +149,7 @@ import {
   type ClientChannel,
   type OwnOutput,
 } from "subbit-x402/x402/client";
-import { BATCH, decide, decideDeposit, decideOverhead, parsePolicy, remaining, LOVELACE_CAPS_DETAIL, type Decision, type Policy, type SpendRecord } from "./policy.js";
+import { BATCH, decide, decideDeposit, decideParty, decideOverhead, parsePolicy, remaining, LOVELACE_CAPS_DETAIL, type Decision, type Policy, type SpendRecord } from "./policy.js";
 import { ChannelStore, type ChannelEntry } from "./channelStore.js";
 import { stepProblem, summarize, summaryProblem, type ChannelStep, type Expected } from "./channelTx.js";
 import { createKeyedLock, createLock } from "./serialize.js";
@@ -1141,7 +1141,21 @@ function batchClient(agentId: string): { client: BatchSettlementCardanoClient; s
 }
 
 /** The client's run for a 402, under the wallet lock: it builds and signs with this wallet's UTXOs. */
-function batchPayload(agentId: string, call: BatchCall, x402Version: number, requirements: PaymentRequirements): Promise<PaymentPayloadResult> {
+async function batchPayload(agentId: string, call: BatchCall, x402Version: number, requirements: PaymentRequirements): Promise<PaymentPayloadResult> {
+  // The policy's who-and-what rules first: the client selects UTxOs and builds an opening before
+  // authorizeChannel sees anything, so a short wallet would answer insufficient_funds (and maybe
+  // start a tidy) for a seller the policy refuses whatever the amount. The amount's rules wait for
+  // commitVoucher, which knows the increment.
+  const party = decideParty(policy, {
+    agentId,
+    payTo: requirements.payTo,
+    asset: requirements.asset,
+    reason: call.reason,
+    resource: call.resource,
+    scheme: BATCH,
+    providerKey: parseExtra(requirements).receiverAuthorizer,
+  });
+  if (party) throw refuse(call, agentId, party.rule, party.detail, { payTo: requirements.payTo, asset: requirements.asset, amount: requirements.amount });
   return withWalletLock(() => batchCall.run(call, () => batchClient(agentId).client.createPaymentPayload(x402Version, requirements)));
 }
 
